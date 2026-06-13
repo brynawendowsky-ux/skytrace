@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkyTrace · Live Flight Tracker</title>
+<link rel="stylesheet"
+  href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<style>
+  :root {
+    --bg:#070a12; --panel:rgba(16,20,32,0.92); --surface:#161b2b;
+    --surface2:#1d2438; --border:#2a3252; --text:#e9edf6; --muted:#8b94b4;
+    --accent:#4d9fff; --accent2:#ffd24d; --good:#34d399; --warn:#f59e0b;
+    --bad:#ef4444; --radius:12px; --shadow:0 8px 30px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+  #map{position:absolute;inset:0;background:#070a12;z-index:1}
+
+  .leaflet-bar a,.leaflet-bar a:hover{background:var(--surface);color:var(--text);border-bottom-color:var(--border)}
+  .leaflet-bar{border:1px solid var(--border);box-shadow:var(--shadow)}
+  .leaflet-control-attribution{background:rgba(10,13,22,.7)!important;color:var(--muted)!important;backdrop-filter:blur(4px)}
+  .leaflet-control-attribution a{color:var(--accent)!important}
+
+  /* ---- Top bar ---- */
+  .topbar{position:absolute;top:14px;left:14px;right:14px;z-index:1000;display:flex;align-items:center;gap:14px;pointer-events:none}
+  .topbar>*{pointer-events:auto}
+
+  .brand{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--border);backdrop-filter:blur(10px);padding:10px 16px;border-radius:var(--radius);box-shadow:var(--shadow)}
+  .brand .logo{width:28px;height:28px;color:var(--accent2);flex:0 0 auto;filter:drop-shadow(0 0 6px rgba(255,210,77,.5))}
+  .brand h1{font-size:1.05rem;font-weight:800;letter-spacing:-.3px;white-space:nowrap}
+  .brand h1 span{color:var(--accent2)}
+  .brand .sub{font-size:.68rem;color:var(--muted);font-weight:600;letter-spacing:.4px}
+
+  .searchbox{position:relative;flex:0 1 320px}
+  .searchbox input{width:100%;background:var(--panel);border:1px solid var(--border);backdrop-filter:blur(10px);color:var(--text);padding:11px 14px 11px 38px;border-radius:var(--radius);font-size:.9rem;box-shadow:var(--shadow);outline:none}
+  .searchbox input:focus{border-color:var(--accent)}
+  .searchbox input::placeholder{color:var(--muted)}
+  .searchbox svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--muted)}
+
+  .spacer{flex:1 1 auto}
+
+  .status{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--border);backdrop-filter:blur(10px);padding:9px 14px;border-radius:var(--radius);box-shadow:var(--shadow);font-size:.8rem;white-space:nowrap}
+  .status .dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+  .status.live .dot{background:var(--good);animation:pulse 1.8s infinite}
+  .status.demo .dot{background:var(--warn);animation:pulse 1.8s infinite}
+  .status.error .dot{background:var(--bad)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.5)}70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+  .status .label{font-weight:700;letter-spacing:.4px}
+  .status .count{color:var(--muted)}
+  .status .count b{color:var(--text)}
+
+  .modebtns{display:flex;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;backdrop-filter:blur(10px);box-shadow:var(--shadow)}
+  .modebtns button{border:none;background:transparent;color:var(--muted);font-weight:700;font-size:.78rem;padding:10px 14px;cursor:pointer;letter-spacing:.3px;transition:all .15s}
+  .modebtns button.active{background:var(--accent);color:#fff}
+  .modebtns button:not(.active):hover{color:var(--text);background:var(--surface)}
+
+  /* ---- Detail panel ---- */
+  .detail{position:absolute;top:78px;right:14px;width:360px;max-height:calc(100vh - 150px);background:var(--panel);border:1px solid var(--border);backdrop-filter:blur(14px);border-radius:16px;box-shadow:var(--shadow);z-index:999;overflow:hidden;transform:translateX(400px);opacity:0;transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .28s;display:flex;flex-direction:column}
+  .detail.open{transform:translateX(0);opacity:1}
+
+  .detail .dhead{padding:16px 18px;background:linear-gradient(135deg,var(--surface2),var(--surface));border-bottom:1px solid var(--border);position:relative}
+  .detail .callsign{font-size:1.5rem;font-weight:800;letter-spacing:.5px;display:flex;align-items:center;gap:10px}
+  .detail .callsign .plane-chip{width:32px;height:32px;flex:0 0 auto}
+  .detail .callsign .airline-logo{height:22px;max-width:60px;object-fit:contain;border-radius:4px;flex:0 0 auto}
+  .detail .typeline{color:var(--text);font-size:.9rem;margin-top:4px;font-weight:700}
+  .detail .operator{color:var(--muted);font-size:.76rem;margin-top:1px;font-weight:600}
+
+  /* Route banner */
+  .route-banner{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:8px 12px;margin-top:10px}
+  .route-banner .rap{font-size:1.1rem;font-weight:900;letter-spacing:.5px;color:var(--accent);font-variant-numeric:tabular-nums}
+  .route-banner .rarrow{color:var(--accent);font-size:.9rem;opacity:.7}
+  .route-banner .rinfo{flex:1;min-width:0}
+  .route-banner .rcities{font-size:.68rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+
+  .detail .closebtn{position:absolute;top:14px;right:14px;width:26px;height:26px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer;font-size:1rem;line-height:1;display:grid;place-items:center}
+  .detail .closebtn:hover{color:var(--text);border-color:var(--accent)}
+  .detail .dbody{padding:16px 18px;overflow-y:auto}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .stat .k{font-size:.66rem;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:700}
+  .stat .v{font-size:1.1rem;font-weight:800;margin-top:2px}
+  .stat .v small{font-size:.66rem;color:var(--muted);font-weight:600}
+  .altbar{height:6px;border-radius:3px;background:var(--surface2);overflow:hidden;margin-top:8px}
+  .altbar>div{height:100%;border-radius:3px;transition:width .4s}
+
+  .meta{border-top:1px solid var(--border);margin-top:4px;padding-top:12px;font-size:.82rem}
+  .meta .row{display:flex;justify-content:space-between;padding:5px 0;gap:12px}
+  .meta .row .mk{color:var(--muted)}
+  .meta .row .mv{font-weight:600;text-align:right}
+  .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.68rem;font-weight:700;letter-spacing:.3px;border:1px solid var(--border);background:var(--surface);color:var(--accent2)}
+
+  /* ---- Legend ---- */
+  .legend{position:absolute;bottom:22px;left:14px;z-index:999;background:var(--panel);border:1px solid var(--border);backdrop-filter:blur(10px);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;font-size:.74rem;max-width:252px}
+  .legend h4{font-size:.7rem;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:8px}
+  .legend .scale{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .legend .scale .bar{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#8a93ad,#f97316,#facc15,#a3e635,#38bdf8,#c084fc)}
+  .legend .ends{display:flex;justify-content:space-between;color:var(--muted);margin-bottom:10px}
+  .legend .types{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+  .legend .types .t{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.7rem}
+  .legend .types .t svg{width:18px;height:18px;color:var(--text);flex:0 0 auto}
+  .legend .collapse{cursor:pointer;user-select:none}
+
+  /* ---- Aircraft markers ---- */
+  .ac-wrap{position:relative;width:32px;height:32px}
+  .ac-icon{width:32px;height:32px;transform-origin:50% 50%;transition:transform .4s linear,filter .2s;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+  .ac-icon svg{width:100%;height:100%;display:block}
+  .leaflet-marker-icon.selected{z-index:10000!important}
+  .leaflet-marker-icon.selected .ac-icon{filter:drop-shadow(0 0 7px rgba(255,255,255,.9)) drop-shadow(0 0 3px rgba(77,159,255,.9))}
+  .leaflet-marker-icon.dim .ac-icon{opacity:.15}
+
+  .leaflet-tooltip.ac-tip{background:rgba(8,11,20,.9);border:1px solid var(--border);color:#fff;font-weight:700;font-size:.68rem;box-shadow:none}
+  .leaflet-tooltip.ac-tip::before{display:none}
+
+  /* ---- Airport dot markers ---- */
+  .apt-dot{display:flex;flex-direction:column;align-items:center;gap:1px;pointer-events:none}
+  .apt-dot .ring{width:10px;height:10px;border-radius:50%;border:2.5px solid #fff;background:rgba(255,255,255,.2)}
+  .apt-dot .code{font-size:.58rem;font-weight:800;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.3px;white-space:nowrap}
+
+  /* ---- Splash ---- */
+  .splash{position:absolute;inset:0;z-index:2000;background:radial-gradient(circle at 50% 40%,#0d1424,#070a12);display:grid;place-items:center;transition:opacity .5s}
+  .splash.hide{opacity:0;pointer-events:none}
+  .splash .inner{text-align:center}
+  .splash .logo{width:64px;height:64px;color:var(--accent2);animation:float 2.4s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0) rotate(45deg)}50%{transform:translateY(-10px) rotate(45deg)}}
+  .splash h2{margin-top:16px;font-weight:800;letter-spacing:-.5px}
+  .splash p{color:var(--muted);margin-top:6px;font-size:.85rem}
+
+  @media(max-width:720px){
+    .brand .sub{display:none}
+    .searchbox{flex-basis:140px}
+    .detail{width:calc(100vw - 28px);top:auto;bottom:14px;right:14px;left:14px;max-height:60vh;transform:translateY(120%)}
+    .detail.open{transform:translateY(0)}
+    .legend{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0 0 11.5 2 1.5 1.5 0 0 0 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>
+    <div><h1>Sky<span>Trace</span></h1><div class="sub">LIVE FLIGHT TRACKER</div></div>
+  </div>
+  <div class="searchbox">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="search" type="text" placeholder="Search callsign, type or ICAO24…" autocomplete="off"/>
+  </div>
+  <div class="spacer"></div>
+  <div class="modebtns">
+    <button id="mode-live" class="active">Live</button>
+    <button id="mode-demo">Demo</button>
+  </div>
+  <div class="status" id="status">
+    <span class="dot"></span>
+    <span class="label" id="status-label">Connecting…</span>
+    <span class="count"><b id="ac-count">0</b> aircraft</span>
+  </div>
+</div>
+
+<div class="detail" id="detail">
+  <div class="dhead">
+    <button class="closebtn" id="detail-close">✕</button>
+    <div class="callsign">
+      <span class="plane-chip" id="d-chip"></span>
+      <img id="d-logo" class="airline-logo" src="" alt="" style="display:none" onerror="this.style.display='none'"/>
+      <span id="d-callsign">—</span>
+    </div>
+    <div class="typeline" id="d-typeline">—</div>
+    <div class="operator" id="d-operator">—</div>
+    <div class="route-banner" id="d-route-banner" style="display:none">
+      <span class="rap" id="d-dep">—</span>
+      <span class="rarrow">✈</span>
+      <span class="rap" id="d-arr">—</span>
+      <div class="rinfo">
+        <div class="rcities" id="d-route-cities">—</div>
+      </div>
+    </div>
+  </div>
+  <div class="dbody">
+    <div class="grid2">
+      <div class="stat">
+        <div class="k">Altitude</div>
+        <div class="v"><span id="d-alt">—</span> <small>ft</small></div>
+        <div class="altbar"><div id="d-altbar"></div></div>
+      </div>
+      <div class="stat">
+        <div class="k">Ground speed</div>
+        <div class="v"><span id="d-spd">—</span> <small>kt</small></div>
+      </div>
+      <div class="stat">
+        <div class="k">Heading</div>
+        <div class="v"><span id="d-hdg">—</span><small>°</small></div>
+      </div>
+      <div class="stat">
+        <div class="k">Vert. rate</div>
+        <div class="v"><span id="d-vr">—</span> <small>ft/min</small></div>
+      </div>
+    </div>
+    <div class="meta">
+      <div class="row"><span class="mk">Type code</span><span class="mv"><span class="tag" id="d-typecode">—</span></span></div>
+      <div class="row"><span class="mk">Registration</span><span class="mv" id="d-reg">—</span></div>
+      <div class="row"><span class="mk">ICAO24</span><span class="mv" id="d-icao">—</span></div>
+      <div class="row"><span class="mk">Origin country</span><span class="mv" id="d-country">—</span></div>
+      <div class="row"><span class="mk">Position</span><span class="mv" id="d-pos">—</span></div>
+      <div class="row"><span class="mk">Status</span><span class="mv" id="d-onground">—</span></div>
+      <div class="row"><span class="mk">Squawk</span><span class="mv" id="d-squawk">—</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="legend" id="legend">
+  <h4 class="collapse" id="legend-toggle">Aircraft &amp; altitude ▾</h4>
+  <div id="legend-body">
+    <div class="scale"><div class="bar"></div></div>
+    <div class="ends"><span>0 ft</span><span>40k+ ft</span></div>
+    <div class="types" id="legend-types"></div>
+  </div>
+</div>
+
+<div class="splash" id="splash">
+  <div class="inner">
+    <svg class="logo" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0 0 11.5 2 1.5 1.5 0 0 0 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>
+    <h2>SkyTrace</h2>
+    <p>Acquiring live aircraft…</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+"use strict";
+
+// ============================================================
+//  SkyTrace — dark-theme real-time flight tracker
+//  Live: OpenSky Network via server.py proxy (OAuth + CORS fix)
+//  Types: per-aircraft metadata enrichment (lazy, viewport-first)
+//  Routes: OpenSky routes API, great-circle arc on map
+//  Logos: airline logo images via /sky/logo proxy
+// ============================================================
+
+// ---------- Type-family silhouettes (nose up = heading 0°) ----------
+const SIL = {
+  a380:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 3c-2.6 0-3.8 4.5-4.2 11L27.4 24 2 37v4l25.5-8.5.1 13.5L18 52v3l13-4.2h2L46 58v-3l-9.6-6.1.1-13.5L62 41v-4L36.6 24 36.2 14C35.8 7.5 34.6 3 32 3z"/><circle cx="16" cy="33.4" r="2"/><circle cx="24" cy="30.6" r="2"/><circle cx="40" cy="30.6" r="2"/><circle cx="48" cy="33.4" r="2"/></svg>`,
+  quad:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 4c-2.4 0-3.5 4-4 10l-.4 10L5 36v4l22.5-7.5.1 12.5L19 51v3l12-3.8h2L45 54v-3l-8.6-5.9.1-12.5L59 40v-4L36.4 24 36 14c-.5-6-1.6-10-4-10z"/><circle cx="17" cy="33" r="1.8"/><circle cx="24" cy="30.6" r="1.8"/><circle cx="40" cy="30.6" r="1.8"/><circle cx="47" cy="33" r="1.8"/><ellipse cx="32" cy="12" rx="2.6" ry="3.4"/></svg>`,
+  wide:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 3.5c-2.3 0-3.4 4-3.9 10.5L27.6 24 6 36v4l21.7-7.6.1 13L19 51.5v3l12-3.9h2L45 54.5v-3l-8.8-6 .1-13L58 40v-4L36.4 24l-.5-10C35.4 7.5 34.3 3.5 32 3.5z"/><circle cx="21" cy="31.5" r="2"/><circle cx="43" cy="31.5" r="2"/></svg>`,
+  narrow:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 4c-2 0-3 3.4-3.4 8.5L28 22 11 33v3.5l17-5.5.1 12.5L20 49v3l11-3.5h2L44 52v-3l-8-6 .1-12.5L53 36.5V33L36 22l-.5-9.5C35.1 7.4 34 4 32 4z"/><circle cx="23" cy="29" r="1.6"/><circle cx="41" cy="29" r="1.6"/></svg>`,
+  regional:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 6c-1.8 0-2.7 3-3.1 7.5L28.4 23 14 32v3l14.5-4.5.1 11L22 47v2.5l9.5-3h1L42 49.5V47l-6.6-5.5.1-11L50 35v-3l-14.4-9-.5-9.5C34.7 9 33.8 6 32 6z"/></svg>`,
+  turboprop:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 7c-1.6 0-2.5 2.6-2.8 6.8L29 26 9 30v3.5l20-2.8.1 12L22 48v2.5l9.5-3h1L42 50.5V48l-7-5.5.1-12 20 2.8V30l-20-4-.4-12.2C34.5 9.6 33.6 7 32 7z"/><rect x="12.5" y="25.5" width="3" height="9" rx="1.5"/><rect x="48.5" y="25.5" width="3" height="9" rx="1.5"/></svg>`,
+  light:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 9c-1.4 0-2.2 2.2-2.4 6L29 27 12 30v3l17-2.4.1 11L24 49v2l7.5-2.2h1L40 51v-2l-5.6-4.4.1-11L51 33v-3l-17-3-.4-12C34.2 11.2 33.4 9 32 9z"/><rect x="24" y="7.4" width="16" height="2.6" rx="1.3"/></svg>`,
+  bizjet:`<svg viewBox="0 0 64 64" fill="currentColor"><path d="M32 5c-1.6 0-2.5 3.5-2.8 9L29 26 16 35v3l13-4 .2 6c-3 .6-5 1.4-5 2.4 0 .8 1.6 1.1 4 1.3L26 51v2.5l5.5-2h1L38 53.5V51l-2-1.3c2.4-.2 4-.5 4-1.3 0-1-2-1.8-5-2.4l.2-6 13 4v-3l-13-9-.2-12c-.3-5.5-1.2-9-2.8-9z"/><circle cx="27" cy="45.5" r="1.6"/><circle cx="37" cy="45.5" r="1.6"/></svg>`,
+  heli:`<svg viewBox="0 0 64 64"><circle cx="32" cy="27" r="19" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/><line x1="13" y1="8" x2="51" y2="46" stroke="currentColor" stroke-width="2" opacity=".65"/><line x1="51" y1="8" x2="13" y2="46" stroke="currentColor" stroke-width="2" opacity=".65"/><ellipse cx="32" cy="27" rx="6" ry="11" fill="currentColor"/><rect x="30.5" y="34" width="3" height="22" rx="1.5" fill="currentColor"/><rect x="26" y="52" width="12" height="3" rx="1.5" fill="currentColor"/></svg>`,
+};
+const FAMILY_LABEL = {
+  a380:"Airbus A380", quad:"Quad-jet (747/A340)", wide:"Wide-body twin",
+  narrow:"Narrow-body jet", regional:"Regional jet", turboprop:"Turboprop",
+  light:"Light / GA", bizjet:"Business jet", heli:"Helicopter",
+};
+const LEGEND_ORDER = ["a380","quad","wide","narrow","regional","turboprop","bizjet","light","heli"];
+
+// ---------- Expanded ICAO type designator -> name ----------
+const TYPE_NAMES = {
+  // Airbus wide/jumbo
+  A388:"Airbus A380-800", A389:"Airbus A380-900",
+  A35K:"Airbus A350-1000", A359:"Airbus A350-900",
+  A339:"Airbus A330-900neo", A338:"Airbus A330-800neo",
+  A333:"Airbus A330-300", A332:"Airbus A330-200", A338:"Airbus A330-800",
+  A346:"Airbus A340-600", A345:"Airbus A340-500",
+  A343:"Airbus A340-300", A342:"Airbus A340-200",
+  A306:"Airbus A300-600", A30B:"Airbus A300B", A310:"Airbus A310",
+  // Airbus narrow
+  A321:"Airbus A321", A21N:"Airbus A321neo", A21X:"Airbus A321XLR",
+  A320:"Airbus A320", A20N:"Airbus A320neo",
+  A319:"Airbus A319", A19N:"Airbus A319neo",
+  A318:"Airbus A318",
+  BCS1:"Airbus A220-100", BCS3:"Airbus A220-300",
+  // Boeing wide
+  B748:"Boeing 747-8", B744:"Boeing 747-400", B743:"Boeing 747-300",
+  B742:"Boeing 747-200", B741:"Boeing 747-100",
+  B77W:"Boeing 777-300ER", B773:"Boeing 777-300",
+  B77L:"Boeing 777-200LR", B772:"Boeing 777-200",
+  B77X:"Boeing 777X", B778:"Boeing 777-8", B779:"Boeing 777-9",
+  B788:"Boeing 787-8", B789:"Boeing 787-9", B78X:"Boeing 787-10",
+  B764:"Boeing 767-400", B763:"Boeing 767-300", B762:"Boeing 767-200",
+  // Boeing narrow
+  B753:"Boeing 757-300", B752:"Boeing 757-200",
+  B739:"Boeing 737-900", B738:"Boeing 737-800",
+  B737:"Boeing 737-700", B736:"Boeing 737-600",
+  B735:"Boeing 737-500", B734:"Boeing 737-400",
+  B733:"Boeing 737-300", B732:"Boeing 737-200",
+  B38M:"Boeing 737 MAX 8", B39M:"Boeing 737 MAX 9",
+  B3XM:"Boeing 737 MAX 10", B37M:"Boeing 737 MAX 7",
+  B721:"Boeing 727-100", B722:"Boeing 727-200",
+  // McDonnell Douglas
+  MD11:"McDonnell Douglas MD-11",
+  MD82:"McDonnell Douglas MD-82", MD83:"MD-83", MD88:"MD-88", MD90:"MD-90",
+  DC10:"Douglas DC-10", DC93:"Douglas DC-9-30", DC91:"DC-9-10",
+  DC86:"Douglas DC-8-60",
+  // Embraer commercial
+  E295:"Embraer E195-E2", E290:"Embraer E190-E2", E275:"Embraer E175-E2",
+  E195:"Embraer E195", E190:"Embraer E190",
+  E175:"Embraer E175", E75L:"Embraer E175-L",
+  E170:"Embraer E170",
+  // Bombardier regional
+  CRJ2:"Bombardier CRJ200", CRJ7:"Bombardier CRJ700",
+  CRJ9:"Bombardier CRJ900", CRJX:"Bombardier CRJ1000",
+  // ATR
+  AT76:"ATR 72-600", AT72:"ATR 72", AT75:"ATR 72-500",
+  AT45:"ATR 42-500", AT43:"ATR 42-300", AT42:"ATR 42",
+  // Dash 8
+  DH8D:"De Havilland Dash 8 Q400", DH8C:"Dash 8 Q300",
+  DH8B:"Dash 8 Q200", DH8A:"Dash 8 Q100",
+  // Fokker
+  F100:"Fokker 100", F070:"Fokker 70",
+  F50:"Fokker 50", F27:"Fokker 27",
+  // BAe / Avro
+  B461:"BAe 146-100", B462:"BAe 146-200", B463:"BAe 146-300",
+  RJ85:"Avro RJ85", RJ1H:"Avro RJ100",
+  // Saab
+  SF34:"Saab 340", SB20:"Saab 2000",
+  // Beech
+  B190:"Beechcraft 1900",
+  // Russian / Soviet
+  IL62:"Ilyushin IL-62", IL76:"Ilyushin IL-76",
+  IL86:"Ilyushin IL-86", IL96:"Ilyushin IL-96",
+  TU34:"Tupolev Tu-134", TU54:"Tupolev Tu-154",
+  AN24:"Antonov An-24", AN26:"Antonov An-26",
+  SSJ1:"Sukhoi Superjet 100", MC21:"Irkut MC-21",
+  // Chinese
+  ARJ2:"COMAC ARJ21", C909:"COMAC C909",
+  // Cessna / Textron GA
+  C172:"Cessna 172 Skyhawk", C182:"Cessna 182 Skylane",
+  C152:"Cessna 152", C150:"Cessna 150",
+  C208:"Cessna 208 Caravan", C20J:"Cessna 208B Grand Caravan",
+  // Cessna bizjets
+  C500:"Cessna Citation I", C501:"Citation I/SP",
+  C510:"Citation Mustang", C525:"CitationJet CJ1",
+  C52A:"CJ2+", C52B:"CJ3", C52C:"CJ4",
+  C550:"Citation II", C551:"Citation II/SP",
+  C560:"Citation V/Ultra", C56X:"Citation Excel/XLS",
+  C680:"Citation Sovereign", C68A:"Citation Latitude",
+  C700:"Citation Longitude", C750:"Citation X",
+  C25A:"Citation CJ2", C25B:"Citation CJ3", C25C:"Citation CJ4",
+  // Learjet
+  LJ25:"Learjet 25", LJ31:"Learjet 31",
+  LJ35:"Learjet 35", LJ40:"Learjet 40",
+  LJ45:"Learjet 45", LJ55:"Learjet 55",
+  LJ60:"Learjet 60", LJ75:"Learjet 75",
+  // Gulfstream
+  G150:"Gulfstream G150", G200:"Gulfstream G200",
+  G280:"Gulfstream G280", G350:"Gulfstream G350",
+  G450:"Gulfstream G450", G500:"Gulfstream G500",
+  G550:"Gulfstream G550", G600:"Gulfstream G600",
+  G650:"Gulfstream G650", G700:"Gulfstream G700",
+  GLEX:"Bombardier Global Express", GL7T:"Global 7500",
+  GL5T:"Global 5000",
+  CL30:"Challenger 300", CL35:"Challenger 350",
+  CL60:"Challenger 600", CL64:"Challenger 604",
+  CL65:"Challenger 605", CL75:"Challenger 650",
+  // Dassault
+  F7X:"Dassault Falcon 7X", F8X:"Falcon 8X",
+  F2TH:"Falcon 2000", FA50:"Falcon 50",
+  // Embraer bizjets
+  E35L:"Embraer Legacy 600", E50P:"Phenom 100",
+  E55P:"Phenom 300", E545:"Legacy 500", E550:"Praetor 500",
+  E75S:"Praetor 600",
+  // HondaJet
+  HDJT:"HondaJet",
+  // Cirrus / Diamond / Piper / Socata
+  SR22:"Cirrus SR22", SR20:"Cirrus SR20",
+  DA40:"Diamond DA40", DA42:"Diamond DA42", DA62:"Diamond DA62",
+  PA28:"Piper PA-28 Cherokee", PA31:"Piper PA-31 Navajo",
+  PA32:"Piper PA-32 Cherokee Six",
+  P28A:"Piper Arrow", P28B:"Piper Warrior",
+  TBM9:"TBM 930", TBM8:"TBM 850", TBM7:"TBM 700",
+  PC12:"Pilatus PC-12", PC24:"Pilatus PC-24",
+  P180:"Piaggio P.180 Avanti",
+  // Helicopters
+  EC35:"Airbus H135", H135:"Airbus H135",
+  EC45:"Airbus H145", H145:"Airbus H145",
+  H160:"Airbus H160",
+  EC55:"Airbus H155", EC75:"Airbus H175",
+  AS50:"Airbus AS350 Écureuil",
+  R44:"Robinson R44", R66:"Robinson R66", R22:"Robinson R22",
+  B407:"Bell 407", B429:"Bell 429", B505:"Bell 505",
+  BK17:"BK117", S76:"Sikorsky S-76", S92:"Sikorsky S-92",
+  A139:"AgustaWestland AW139", AW09:"AW09",
+  // Military / special
+  C17:"Boeing C-17", C130:"Lockheed C-130 Hercules",
+  A400:"Airbus A400M", P8:"Boeing P-8 Poseidon",
+};
+
+// Map ICAO type code to silhouette family
+function familyFromCode(code) {
+  if (!code) return null;
+  const c = code.toUpperCase();
+  if (/^A38/.test(c)) return "a380";
+  if (/^A34|^B74[0-9]|^B747/.test(c) || c==="MD11" || c==="DC10" || c==="IL86" || c==="IL96" || c==="A346" || c==="A345" || c==="A343" || c==="A342") return "quad";
+  if (/^A3[03]|^A35|^B7[678]|^B76[2-4]|^IL76|^AN12/.test(c)) return "wide";
+  if (/^A3(1[89]|2[01])|^A20N|^A21N|^A21X|^A19N|^B73[2-9]|^B3[5-9]M|^B75[23]|^B72[12]|^MD[89]|^DC9|^BCS|^C90|^SSJ|^MC2|^ARJ|^C909/.test(c)) return "narrow";
+  if (/^E(1[79]0|17[05]|19[05]|2[79]5|75[LS])|^CRJ|^RJ[0-9]|^F[057][07]0|^B46[123]|^RJ[18]|^E45/.test(c)) return "regional";
+  if (/^AT[3-7]|^DH8|^DHC|^SB20|^SF34|^B190|^SW4|^C20[8J]|^PC12|^F27|^F50|^AN2[4-6]|^P180/.test(c)) return "turboprop";
+  if (/^(EC|H1[345]|H16|R[246]|AS[35]|B[04][02579]|BK1|S7[26]|A13|AW|EC7|EC1)/.test(c)) return "heli";
+  if (/^(GL|GLF|GLEX|GL[57]T|CL[3-7]|C5[056]0|C6[58]|C7[05]0|C25|LJ[23456]|LJ7|G[12356]|F7|F8|F2T|FA[57]|E3[5-9]|E5[045]|E75S|HDJT|PC24|P180)/.test(c)) return "bizjet";
+  if (/^(C1[57][02]|C18|C182|SR[22]|SR20|DA[46]|P[AB]2[18]|PA[23][128]|TBM|DV2|M20|RV)/.test(c)) return "light";
+  return null;
+}
+function familyFromCategory(cat) {
+  return ({2:"light",3:"regional",4:"narrow",5:"wide",6:"wide",7:"bizjet",8:"heli"})[cat] || "narrow";
+}
+
+// ---------- Altitude colour ----------
+function altColor(ft, onGround) {
+  if (onGround) return "#8a93ad";
+  if (ft < 10000) return "#f97316";
+  if (ft < 20000) return "#facc15";
+  if (ft < 30000) return "#a3e635";
+  if (ft < 40000) return "#38bdf8";
+  return "#c084fc";
+}
+
+const M_TO_FT=3.28084, MS_TO_KT=1.94384, MS_TO_FPM=196.85;
+function fmt(n) { return n==null||isNaN(n) ? "—" : Math.round(n).toLocaleString(); }
+function sil(f) { return SIL[f]||SIL.narrow; }
+
+// ---------- Airport database (ICAO -> {iata, name, city, lat, lon}) ----------
+const AIRPORTS = {
+  // Europe
+  EGLL:{iata:"LHR",name:"Heathrow",city:"London",lat:51.477,lon:-0.461},
+  EGKK:{iata:"LGW",name:"Gatwick",city:"London",lat:51.148,lon:-0.190},
+  EGLC:{iata:"LCY",name:"London City",city:"London",lat:51.505,lon:0.055},
+  EGSS:{iata:"STN",name:"Stansted",city:"London",lat:51.885,lon:0.235},
+  EGCC:{iata:"MAN",name:"Manchester",city:"Manchester",lat:53.354,lon:-2.275},
+  EGPF:{iata:"GLA",name:"Glasgow",city:"Glasgow",lat:55.871,lon:-4.433},
+  EGPH:{iata:"EDI",name:"Edinburgh",city:"Edinburgh",lat:55.950,lon:-3.373},
+  EGBB:{iata:"BHX",name:"Birmingham",city:"Birmingham",lat:52.453,lon:-1.748},
+  EGPD:{iata:"ABZ",name:"Aberdeen",city:"Aberdeen",lat:57.202,lon:-2.198},
+  EHAM:{iata:"AMS",name:"Schiphol",city:"Amsterdam",lat:52.309,lon:4.764},
+  LFPG:{iata:"CDG",name:"Charles de Gaulle",city:"Paris",lat:49.009,lon:2.548},
+  LFPO:{iata:"ORY",name:"Orly",city:"Paris",lat:48.723,lon:2.380},
+  EDDF:{iata:"FRA",name:"Frankfurt",city:"Frankfurt",lat:50.026,lon:8.543},
+  EDDM:{iata:"MUC",name:"Munich",city:"Munich",lat:48.354,lon:11.786},
+  EDDB:{iata:"BER",name:"Brandenburg",city:"Berlin",lat:52.366,lon:13.503},
+  EDDH:{iata:"HAM",name:"Hamburg",city:"Hamburg",lat:53.630,lon:9.988},
+  EDDL:{iata:"DUS",name:"Düsseldorf",city:"Düsseldorf",lat:51.289,lon:6.767},
+  EDDS:{iata:"STR",name:"Stuttgart",city:"Stuttgart",lat:48.690,lon:9.222},
+  EDDV:{iata:"HAJ",name:"Hannover",city:"Hannover",lat:52.461,lon:9.685},
+  EDDC:{iata:"DRS",name:"Dresden",city:"Dresden",lat:51.132,lon:13.767},
+  LEMD:{iata:"MAD",name:"Barajas",city:"Madrid",lat:40.472,lon:-3.561},
+  LEBL:{iata:"BCN",name:"El Prat",city:"Barcelona",lat:41.297,lon:2.078},
+  LEMG:{iata:"AGP",name:"Malaga",city:"Málaga",lat:36.675,lon:-4.499},
+  LIRF:{iata:"FCO",name:"Fiumicino",city:"Rome",lat:41.800,lon:12.238},
+  LIMC:{iata:"MXP",name:"Malpensa",city:"Milan",lat:45.630,lon:8.728},
+  LIPZ:{iata:"VCE",name:"Marco Polo",city:"Venice",lat:45.505,lon:12.352},
+  LSZH:{iata:"ZRH",name:"Zurich",city:"Zurich",lat:47.458,lon:8.548},
+  LSGG:{iata:"GVA",name:"Geneva",city:"Geneva",lat:46.238,lon:6.109},
+  EBBR:{iata:"BRU",name:"Brussels",city:"Brussels",lat:50.901,lon:4.484},
+  EKCH:{iata:"CPH",name:"Copenhagen",city:"Copenhagen",lat:55.618,lon:12.656},
+  ESSA:{iata:"ARN",name:"Arlanda",city:"Stockholm",lat:59.651,lon:17.919},
+  EFHK:{iata:"HEL",name:"Helsinki",city:"Helsinki",lat:60.319,lon:24.963},
+  ENGM:{iata:"OSL",name:"Gardermoen",city:"Oslo",lat:60.193,lon:11.100},
+  LPPT:{iata:"LIS",name:"Humberto Delgado",city:"Lisbon",lat:38.774,lon:-9.135},
+  LGAV:{iata:"ATH",name:"Eleftherios Venizelos",city:"Athens",lat:37.936,lon:23.944},
+  LTFM:{iata:"IST",name:"Istanbul Airport",city:"Istanbul",lat:41.275,lon:28.752},
+  LCLK:{iata:"LCA",name:"Larnaca",city:"Larnaca",lat:34.875,lon:33.625},
+  UUEE:{iata:"SVO",name:"Sheremetyevo",city:"Moscow",lat:55.972,lon:37.415},
+  UUWW:{iata:"VKO",name:"Vnukovo",city:"Moscow",lat:55.600,lon:37.261},
+  UUDD:{iata:"DME",name:"Domodedovo",city:"Moscow",lat:55.409,lon:37.906},
+  UKBB:{iata:"KBP",name:"Boryspil",city:"Kyiv",lat:50.345,lon:30.894},
+  EVRA:{iata:"RIX",name:"Riga",city:"Riga",lat:56.924,lon:23.971},
+  EETN:{iata:"TLL",name:"Tallinn",city:"Tallinn",lat:59.413,lon:24.833},
+  EYVI:{iata:"VNO",name:"Vilnius",city:"Vilnius",lat:54.634,lon:25.286},
+  EPWA:{iata:"WAW",name:"Chopin",city:"Warsaw",lat:52.166,lon:20.967},
+  LKPR:{iata:"PRG",name:"Václav Havel",city:"Prague",lat:50.100,lon:14.260},
+  LHBP:{iata:"BUD",name:"Budapest",city:"Budapest",lat:47.433,lon:19.261},
+  LROP:{iata:"OTP",name:"Henri Coandă",city:"Bucharest",lat:44.572,lon:26.102},
+  LOWW:{iata:"VIE",name:"Vienna",city:"Vienna",lat:48.110,lon:16.570},
+  LDZA:{iata:"ZAG",name:"Zagreb",city:"Zagreb",lat:45.743,lon:16.069},
+  LJLJ:{iata:"LJU",name:"Ljubljana",city:"Ljubljana",lat:46.224,lon:14.458},
+  LYBE:{iata:"BEG",name:"Nikola Tesla",city:"Belgrade",lat:44.818,lon:20.309},
+  LWSK:{iata:"SKP",name:"Skopje",city:"Skopje",lat:41.961,lon:21.621},
+  LQSA:{iata:"SJJ",name:"Sarajevo",city:"Sarajevo",lat:43.824,lon:18.331},
+  LATI:{iata:"TIA",name:"Rinas Mother Teresa",city:"Tirana",lat:41.415,lon:19.721},
+  // Middle East
+  OMDB:{iata:"DXB",name:"Dubai International",city:"Dubai",lat:25.253,lon:55.364},
+  OMDW:{iata:"DWC",name:"Al Maktoum",city:"Dubai",lat:24.897,lon:55.161},
+  OMAA:{iata:"AUH",name:"Abu Dhabi",city:"Abu Dhabi",lat:24.433,lon:54.651},
+  OTHH:{iata:"DOH",name:"Hamad International",city:"Doha",lat:25.273,lon:51.608},
+  OEJN:{iata:"JED",name:"King Abdulaziz",city:"Jeddah",lat:21.679,lon:39.156},
+  OERK:{iata:"RUH",name:"King Khalid",city:"Riyadh",lat:24.958,lon:46.699},
+  OKBK:{iata:"KWI",name:"Kuwait",city:"Kuwait City",lat:29.227,lon:47.969},
+  OIIE:{iata:"IKA",name:"Imam Khomeini",city:"Tehran",lat:35.416,lon:51.152},
+  OSDI:{iata:"DAM",name:"Damascus",city:"Damascus",lat:33.411,lon:36.516},
+  OLBA:{iata:"BEY",name:"Beirut-Rafic Hariri",city:"Beirut",lat:33.821,lon:35.488},
+  // Africa
+  HECA:{iata:"CAI",name:"Cairo",city:"Cairo",lat:30.122,lon:31.406},
+  HAAB:{iata:"ADD",name:"Bole",city:"Addis Ababa",lat:8.978,lon:38.799},
+  DNMM:{iata:"LOS",name:"Murtala Muhammed",city:"Lagos",lat:6.577,lon:3.321},
+  FAOR:{iata:"JNB",name:"O.R. Tambo",city:"Johannesburg",lat:-26.139,lon:28.246},
+  FACT:{iata:"CPT",name:"Cape Town",city:"Cape Town",lat:-33.965,lon:18.602},
+  HKJK:{iata:"NBO",name:"Jomo Kenyatta",city:"Nairobi",lat:-1.319,lon:36.928},
+  FMMI:{iata:"TNR",name:"Ivato",city:"Antananarivo",lat:-18.797,lon:47.479},
+  // Asia-Pacific
+  VHHH:{iata:"HKG",name:"Chek Lap Kok",city:"Hong Kong",lat:22.308,lon:113.915},
+  RJTT:{iata:"HND",name:"Haneda",city:"Tokyo",lat:35.553,lon:139.781},
+  RJAA:{iata:"NRT",name:"Narita",city:"Tokyo",lat:35.765,lon:140.386},
+  RJBB:{iata:"KIX",name:"Kansai",city:"Osaka",lat:34.427,lon:135.244},
+  RKSI:{iata:"ICN",name:"Incheon",city:"Seoul",lat:37.469,lon:126.451},
+  WSSS:{iata:"SIN",name:"Changi",city:"Singapore",lat:1.359,lon:103.989},
+  WMKK:{iata:"KUL",name:"KLIA",city:"Kuala Lumpur",lat:2.745,lon:101.710},
+  VTBS:{iata:"BKK",name:"Suvarnabhumi",city:"Bangkok",lat:13.681,lon:100.747},
+  VVTS:{iata:"SGN",name:"Tan Son Nhat",city:"Ho Chi Minh City",lat:10.818,lon:106.652},
+  RPLL:{iata:"MNL",name:"Ninoy Aquino",city:"Manila",lat:14.509,lon:121.019},
+  WIII:{iata:"CGK",name:"Soekarno-Hatta",city:"Jakarta",lat:-6.126,lon:106.654},
+  ZBAA:{iata:"PEK",name:"Capital",city:"Beijing",lat:40.080,lon:116.585},
+  ZBAD:{iata:"PKX",name:"Daxing",city:"Beijing",lat:39.509,lon:116.410},
+  ZSPD:{iata:"PVG",name:"Pudong",city:"Shanghai",lat:31.144,lon:121.805},
+  ZSSS:{iata:"SHA",name:"Hongqiao",city:"Shanghai",lat:31.197,lon:121.337},
+  ZGGG:{iata:"CAN",name:"Baiyun",city:"Guangzhou",lat:23.392,lon:113.299},
+  ZUCK:{iata:"CKG",name:"Jiangbei",city:"Chongqing",lat:29.719,lon:106.641},
+  ZUUU:{iata:"CTU",name:"Shuangliu",city:"Chengdu",lat:30.578,lon:103.947},
+  VIDP:{iata:"DEL",name:"Indira Gandhi",city:"Delhi",lat:28.556,lon:77.101},
+  VABB:{iata:"BOM",name:"Chhatrapati Shivaji",city:"Mumbai",lat:19.089,lon:72.868},
+  VOMM:{iata:"MAA",name:"Chennai",city:"Chennai",lat:12.990,lon:80.169},
+  VOBL:{iata:"BLR",name:"Kempegowda",city:"Bengaluru",lat:13.198,lon:77.706},
+  VECC:{iata:"CCU",name:"Netaji Subhas Chandra Bose",city:"Kolkata",lat:22.655,lon:88.447},
+  NZAA:{iata:"AKL",name:"Auckland",city:"Auckland",lat:-37.008,lon:174.792},
+  YSSY:{iata:"SYD",name:"Kingsford Smith",city:"Sydney",lat:-33.946,lon:151.177},
+  YMML:{iata:"MEL",name:"Melbourne",city:"Melbourne",lat:-37.673,lon:144.843},
+  YBBN:{iata:"BNE",name:"Brisbane",city:"Brisbane",lat:-27.383,lon:153.118},
+  YPPH:{iata:"PER",name:"Perth",city:"Perth",lat:-31.940,lon:115.967},
+  // Americas — Canada
+  CYYZ:{iata:"YYZ",name:"Pearson",city:"Toronto",lat:43.678,lon:-79.631},
+  CYVR:{iata:"YVR",name:"Vancouver",city:"Vancouver",lat:49.195,lon:-123.184},
+  CYUL:{iata:"YUL",name:"Trudeau",city:"Montreal",lat:45.470,lon:-73.741},
+  CYYC:{iata:"YYC",name:"Calgary",city:"Calgary",lat:51.114,lon:-114.020},
+  CYEG:{iata:"YEG",name:"Edmonton",city:"Edmonton",lat:53.309,lon:-113.580},
+  // Americas — USA
+  KATL:{iata:"ATL",name:"Hartsfield-Jackson",city:"Atlanta",lat:33.636,lon:-84.428},
+  KLAX:{iata:"LAX",name:"Los Angeles Intl",city:"Los Angeles",lat:33.943,lon:-118.408},
+  KJFK:{iata:"JFK",name:"John F. Kennedy",city:"New York",lat:40.640,lon:-73.779},
+  KEWR:{iata:"EWR",name:"Newark Liberty",city:"Newark",lat:40.693,lon:-74.169},
+  KLGA:{iata:"LGA",name:"LaGuardia",city:"New York",lat:40.777,lon:-73.873},
+  KORD:{iata:"ORD",name:"O'Hare",city:"Chicago",lat:41.978,lon:-87.905},
+  KMDW:{iata:"MDW",name:"Midway",city:"Chicago",lat:41.786,lon:-87.752},
+  KDFW:{iata:"DFW",name:"Dallas/Fort Worth",city:"Dallas",lat:32.897,lon:-97.038},
+  KDAL:{iata:"DAL",name:"Love Field",city:"Dallas",lat:32.847,lon:-96.852},
+  KDEN:{iata:"DEN",name:"Denver Intl",city:"Denver",lat:39.858,lon:-104.667},
+  KSFO:{iata:"SFO",name:"San Francisco",city:"San Francisco",lat:37.619,lon:-122.375},
+  KLAS:{iata:"LAS",name:"Harry Reid",city:"Las Vegas",lat:36.080,lon:-115.152},
+  KMIA:{iata:"MIA",name:"Miami Intl",city:"Miami",lat:25.796,lon:-80.287},
+  KPHX:{iata:"PHX",name:"Phoenix Sky Harbor",city:"Phoenix",lat:33.435,lon:-112.008},
+  KIAH:{iata:"IAH",name:"George Bush",city:"Houston",lat:29.984,lon:-95.341},
+  KBOS:{iata:"BOS",name:"Logan",city:"Boston",lat:42.365,lon:-71.005},
+  KSEA:{iata:"SEA",name:"Sea-Tac",city:"Seattle",lat:47.449,lon:-122.309},
+  KMSP:{iata:"MSP",name:"Minneapolis-Saint Paul",city:"Minneapolis",lat:44.882,lon:-93.222},
+  KDTW:{iata:"DTW",name:"Detroit Metropolitan",city:"Detroit",lat:42.213,lon:-83.353},
+  KMCO:{iata:"MCO",name:"Orlando Intl",city:"Orlando",lat:28.429,lon:-81.309},
+  KPHL:{iata:"PHL",name:"Philadelphia",city:"Philadelphia",lat:39.872,lon:-75.241},
+  KFLL:{iata:"FLL",name:"Fort Lauderdale",city:"Fort Lauderdale",lat:26.073,lon:-80.150},
+  KCLT:{iata:"CLT",name:"Charlotte Douglas",city:"Charlotte",lat:35.214,lon:-80.943},
+  KSLC:{iata:"SLC",name:"Salt Lake City",city:"Salt Lake City",lat:40.788,lon:-111.978},
+  KSАН:{iata:"SAN",name:"San Diego Intl",city:"San Diego",lat:32.734,lon:-117.190},
+  KTPA:{iata:"TPA",name:"Tampa Intl",city:"Tampa",lat:27.975,lon:-82.533},
+  KDCA:{iata:"DCA",name:"Reagan National",city:"Washington DC",lat:38.852,lon:-77.038},
+  KIAD:{iata:"IAD",name:"Dulles",city:"Washington DC",lat:38.945,lon:-77.456},
+  KBWI:{iata:"BWI",name:"Baltimore/Washington",city:"Baltimore",lat:39.175,lon:-76.669},
+  KPDX:{iata:"PDX",name:"Portland Intl",city:"Portland",lat:45.589,lon:-122.596},
+  // Americas — South/Central
+  SBGR:{iata:"GRU",name:"Guarulhos",city:"São Paulo",lat:-23.435,lon:-46.473},
+  SBGL:{iata:"GIG",name:"Galeão",city:"Rio de Janeiro",lat:-22.809,lon:-43.244},
+  SBBR:{iata:"BSB",name:"Brasília",city:"Brasília",lat:-15.871,lon:-47.919},
+  SAEZ:{iata:"EZE",name:"Ezeiza",city:"Buenos Aires",lat:-34.822,lon:-58.535},
+  MROC:{iata:"SJO",name:"Juan Santamaría",city:"San José",lat:9.994,lon:-84.209},
+  MMMX:{iata:"MEX",name:"Benito Juárez",city:"Mexico City",lat:19.436,lon:-99.072},
+  SKBO:{iata:"BOG",name:"El Dorado",city:"Bogotá",lat:4.702,lon:-74.147},
+  SEQM:{iata:"UIO",name:"Mariscal Sucre",city:"Quito",lat:-0.129,lon:-78.357},
+  SPJC:{iata:"LIM",name:"Jorge Chávez",city:"Lima",lat:-12.022,lon:-77.114},
+  SCEL:{iata:"SCL",name:"Arturo Merino Benítez",city:"Santiago",lat:-33.393,lon:-70.786},
+};
+
+// Great-circle arc: n points between two lat/lon pairs
+function greatCircle(lat1,lon1,lat2,lon2,n) {
+  const r=d=>d*Math.PI/180, g=r=>r*180/Math.PI;
+  const φ1=r(lat1),λ1=r(lon1),φ2=r(lat2),λ2=r(lon2);
+  const d=2*Math.asin(Math.sqrt(Math.pow(Math.sin((φ2-φ1)/2),2)+Math.cos(φ1)*Math.cos(φ2)*Math.pow(Math.sin((λ2-λ1)/2),2)));
+  if(d<0.0001) return [[lat1,lon1],[lat2,lon2]];
+  const pts=[];
+  for(let i=0;i<=n;i++){
+    const f=i/n,A=Math.sin((1-f)*d)/Math.sin(d),B=Math.sin(f*d)/Math.sin(d);
+    const x=A*Math.cos(φ1)*Math.cos(λ1)+B*Math.cos(φ2)*Math.cos(λ2);
+    const y=A*Math.cos(φ1)*Math.sin(λ1)+B*Math.cos(φ2)*Math.sin(λ2);
+    const z=A*Math.sin(φ1)+B*Math.sin(φ2);
+    pts.push([g(Math.atan2(z,Math.sqrt(x*x+y*y))),g(Math.atan2(y,x))]);
+  }
+  return pts;
+}
+
+// ---------- Map ----------
+const map=L.map("map",{zoomControl:true,worldCopyJump:true,minZoom:2,maxZoom:14}).setView([30,10],3);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · &copy; <a href="https://carto.com/">CARTO</a> · Live data <a href="https://opensky-network.org/">OpenSky Network</a>',
+  subdomains:"abcd",maxZoom:19,
+}).addTo(map);
+
+const planeLayer=L.layerGroup().addTo(map);
+const trailLine=L.polyline([],{color:"#4d9fff",weight:2,opacity:.8}).addTo(map);
+const projLine=L.polyline([],{color:"#ffffff",weight:1,opacity:.3,dashArray:"4 6"}).addTo(map);
+// Route layers
+const routeArcLine=L.polyline([],{color:"#a0c8ff",weight:1.5,opacity:.55,dashArray:"6 5"}).addTo(map);
+let depMarker=null, arrMarker=null;
+
+function aptIcon(iata) {
+  return L.divIcon({className:"",html:`<div class="apt-dot"><div class="ring"></div><div class="code">${iata}</div></div>`,iconSize:[32,24],iconAnchor:[16,5]});
+}
+function showRouteLayer(depIcao, arrIcao) {
+  const D=AIRPORTS[depIcao], A=AIRPORTS[arrIcao];
+  if(!D||!A){routeArcLine.setLatLngs([]);return;}
+  routeArcLine.setLatLngs(greatCircle(D.lat,D.lon,A.lat,A.lon,60));
+  if(depMarker){map.removeLayer(depMarker);}
+  if(arrMarker){map.removeLayer(arrMarker);}
+  depMarker=L.marker([D.lat,D.lon],{icon:aptIcon(D.iata),interactive:false,zIndexOffset:5000}).addTo(map);
+  arrMarker=L.marker([A.lat,A.lon],{icon:aptIcon(A.iata),interactive:false,zIndexOffset:5000}).addTo(map);
+}
+function clearRouteLayer() {
+  routeArcLine.setLatLngs([]);
+  if(depMarker){map.removeLayer(depMarker);depMarker=null;}
+  if(arrMarker){map.removeLayer(arrMarker);arrMarker=null;}
+}
+
+// ---------- State ----------
+const aircraft=new Map();
+let mode="live", selectedId=null, searchTerm="";
+let proxyAvailable=false, proxyAuthed=false;
+let lastFrame=performance.now(), lastMove=lastFrame, fetchTimer=null;
+
+// Type metadata cache
+const typeCache=new Map(), enrichInflight=new Set();
+try{const s=JSON.parse(localStorage.getItem("skytrace.types")||"{}");for(const k in s)typeCache.set(k,s[k]);}catch(e){}
+function persistTypes(){try{const o={};typeCache.forEach((v,k)=>{o[k]=v;});localStorage.setItem("skytrace.types",JSON.stringify(o));}catch(e){}}
+
+// Route cache (keyed by callsign, not icao24)
+const routeCache=new Map(), routeInflight=new Set();
+try{const s=JSON.parse(localStorage.getItem("skytrace.routes")||"{}");for(const k in s)routeCache.set(k,s[k]);}catch(e){}
+function persistRoutes(){try{const o={};routeCache.forEach((v,k)=>{o[k]=v;});localStorage.setItem("skytrace.routes",JSON.stringify(o));}catch(e){}}
+
+// ---------- Markers ----------
+function iconHtml(ac){
+  return `<div class="ac-wrap"><div class="ac-icon" style="color:${altColor(ac.altFt,ac.onGround)};transform:rotate(${ac.track||0}deg)">${sil(ac.family)}</div></div>`;
+}
+function addMarker(ac){
+  const m=L.marker([ac.lat,ac.lon],{icon:L.divIcon({className:"",html:iconHtml(ac),iconSize:[32,32],iconAnchor:[16,16]}),riseOnHover:true});
+  m.bindTooltip(()=>ac.callsign||ac.id,{className:"ac-tip",direction:"top",offset:[0,-15],opacity:.95});
+  m.on("click",(e)=>{L.DomEvent.stop(e);selectAircraft(ac.id);});
+  m.addTo(planeLayer);
+  ac.marker=m;
+  ac.el=m.getElement()?m.getElement().querySelector(".ac-icon"):null;
+}
+function refreshVisual(ac,rebuild){
+  if(!ac.marker)return;
+  if(rebuild){
+    ac.marker.setIcon(L.divIcon({className:"",html:iconHtml(ac),iconSize:[32,32],iconAnchor:[16,16]}));
+    ac.el=ac.marker.getElement()?ac.marker.getElement().querySelector(".ac-icon"):null;
+    if(ac.id===selectedId&&ac.marker.getElement())ac.marker.getElement().classList.add("selected");
+  }else{
+    if(!ac.el&&ac.marker.getElement())ac.el=ac.marker.getElement().querySelector(".ac-icon");
+    if(ac.el){ac.el.style.transform=`rotate(${ac.track||0}deg)`;ac.el.style.color=altColor(ac.altFt,ac.onGround);}
+  }
+}
+
+// ---------- Selection ----------
+function selectAircraft(id){
+  if(selectedId&&aircraft.get(selectedId)){
+    const p=aircraft.get(selectedId).marker;
+    if(p&&p.getElement())p.getElement().classList.remove("selected");
+  }
+  selectedId=id;
+  const ac=aircraft.get(id);
+  if(!ac)return;
+  ac.trail=ac.trail||[];
+  if(ac.marker&&ac.marker.getElement())ac.marker.getElement().classList.add("selected");
+  // apply cached type immediately
+  if(typeCache.has(id)){const changed=applyType(ac);refreshVisual(ac,changed||true);}
+  // apply cached route immediately
+  const cs=ac.callsign;
+  if(cs&&routeCache.has(cs))applyRoute(ac,routeCache.get(cs));
+  updateDetail(ac);
+  document.getElementById("detail").classList.add("open");
+}
+function deselect(){
+  if(selectedId&&aircraft.get(selectedId)){
+    const m=aircraft.get(selectedId).marker;
+    if(m&&m.getElement())m.getElement().classList.remove("selected");
+  }
+  selectedId=null;
+  document.getElementById("detail").classList.remove("open");
+  trailLine.setLatLngs([]);projLine.setLatLngs([]);
+  clearRouteLayer();
+  document.getElementById("d-route-banner").style.display="none";
+  document.getElementById("d-logo").style.display="none";
+}
+map.on("click",deselect);
+
+function applyRoute(ac, r) {
+  ac.route=r;
+  if(ac.iata2==="unknown"||!ac.iata2) ac.iata2=r.iata2||null;
+  if(ac.id===selectedId){
+    showRouteLayer(r.dep,r.arr);
+    const depApt=AIRPORTS[r.dep], arrApt=AIRPORTS[r.arr];
+    const rb=document.getElementById("d-route-banner");
+    document.getElementById("d-dep").textContent=depApt?depApt.iata:r.dep;
+    document.getElementById("d-arr").textContent=arrApt?arrApt.iata:r.arr;
+    const dc=depApt?depApt.city:r.dep, ac2=arrApt?arrApt.city:r.arr;
+    document.getElementById("d-route-cities").textContent=dc===ac2?dc:`${dc} → ${ac2}`;
+    rb.style.display="flex";
+    if(r.iata2&&proxyAvailable){
+      const logo=document.getElementById("d-logo");
+      logo.src=`/sky/logo?iata=${encodeURIComponent(r.iata2)}`;
+      logo.style.display="";
+    }
+  }
+}
+
+function updateDetail(ac){
+  const $=id=>document.getElementById(id);
+  $("d-callsign").textContent=ac.callsign||"(no callsign)";
+  $("d-chip").innerHTML=`<div class="ac-icon" style="color:${altColor(ac.altFt,ac.onGround)};transform:rotate(${ac.track||0}deg)">${sil(ac.family)}</div>`;
+  $("d-typeline").textContent=ac.typeName||FAMILY_LABEL[ac.family]||"Unknown type";
+  $("d-operator").textContent=ac.operator||ac.country||(mode==="demo"?"Simulated flight":"—");
+  $("d-alt").textContent=fmt(ac.altFt);
+  const ab=$("d-altbar");
+  ab.style.width=Math.max(0,Math.min(100,(ac.altFt/42000)*100))+"%";
+  ab.style.background=altColor(ac.altFt,ac.onGround);
+  $("d-spd").textContent=fmt(ac.spdKt);
+  $("d-hdg").textContent=fmt(ac.track);
+  $("d-vr").textContent=(ac.vrFpm>0?"+":"")+fmt(ac.vrFpm);
+  $("d-typecode").textContent=ac.typeCode||"—";
+  $("d-reg").textContent=ac.reg||"—";
+  $("d-icao").textContent=ac.id.toUpperCase();
+  $("d-country").textContent=ac.country||"—";
+  $("d-pos").textContent=ac.lat.toFixed(3)+", "+ac.lon.toFixed(3);
+  $("d-onground").textContent=ac.onGround?"On ground":"Airborne";
+  $("d-squawk").textContent=ac.squawk||"—";
+  // show cached route if available
+  const cs=ac.callsign;
+  if(cs&&routeCache.has(cs)&&!ac.route)applyRoute(ac,routeCache.get(cs));
+}
+
+// ---------- Animation ----------
+function frame(now){
+  lastFrame=now;
+  if(now-lastMove>=80){
+    let dt=(now-lastMove)/1000; lastMove=now;
+    if(dt>2)dt=2;
+    aircraft.forEach(ac=>{
+      if(ac.onGround||!ac.spd)return;
+      const tr=((ac.track||0)*Math.PI)/180,dist=ac.spd*dt;
+      ac.lat+=(dist*Math.cos(tr))/111320;
+      ac.lon+=(dist*Math.sin(tr))/(111320*Math.cos((ac.lat*Math.PI)/180));
+      if(ac.altFt!=null&&ac.vrFpm)ac.altFt=Math.max(0,ac.altFt+(ac.vrFpm/60)*dt);
+      if(ac.marker)ac.marker.setLatLng([ac.lat,ac.lon]);
+    });
+  }
+  if(selectedId){
+    const ac=aircraft.get(selectedId);
+    if(ac){
+      ac.trail=ac.trail||[];
+      const last=ac.trail[ac.trail.length-1];
+      if(!last||Math.abs(last[0]-ac.lat)>0.0005||Math.abs(last[1]-ac.lon)>0.0005){
+        ac.trail.push([ac.lat,ac.lon]);
+        if(ac.trail.length>80)ac.trail.shift();
+        trailLine.setLatLngs(ac.trail);
+      }
+      const tr=((ac.track||0)*Math.PI)/180,d=120000;
+      projLine.setLatLngs([[ac.lat,ac.lon],[ac.lat+(d*Math.cos(tr))/111320,ac.lon+(d*Math.sin(tr))/(111320*Math.cos((ac.lat*Math.PI)/180))]]);
+      if(Math.floor(now/400)%2===0)updateDetail(ac);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Search ----------
+document.getElementById("search").addEventListener("input",e=>{
+  searchTerm=e.target.value.trim().toLowerCase();
+  aircraft.forEach(ac=>{
+    const el=ac.marker&&ac.marker.getElement();
+    if(!el)return;
+    const match=!searchTerm||(ac.callsign||"").toLowerCase().includes(searchTerm)||ac.id.includes(searchTerm)||(ac.typeCode||"").toLowerCase().includes(searchTerm);
+    el.classList.toggle("dim",!match);
+  });
+});
+
+// ---------- Status ----------
+function setStatus(state,label){document.getElementById("status").className="status "+state;document.getElementById("status-label").textContent=label;}
+function updateCount(){document.getElementById("ac-count").textContent=aircraft.size;}
+
+// ---------- Type metadata ----------
+function applyType(ac){
+  const t=typeCache.get(ac.id);
+  if(t){
+    ac.typeCode=t.code||ac.typeCode;
+    ac.typeName=t.name||ac.typeName;
+    ac.reg=t.reg||ac.reg;
+    if(t.operator&&!ac.operator)ac.operator=t.operator;
+    if(t.family){const changed=ac.family!==t.family;ac.family=t.family;return changed;}
+  }
+  return false;
+}
+
+// ---------- Upsert / cull ----------
+function upsert(d){
+  let ac=aircraft.get(d.id), rebuild=false;
+  if(!ac){
+    ac=Object.assign({spd:0,trail:[]},d);
+    ac.family=d.family||familyFromCategory(d.cat);
+    aircraft.set(d.id,ac);
+    applyType(ac);
+    addMarker(ac);
+  }else{
+    const oldFam=ac.family;
+    Object.assign(ac,{callsign:d.callsign||ac.callsign,country:d.country||ac.country,lat:d.lat,lon:d.lon,track:d.track,spd:d.spd||0,altFt:d.altFt,vrFpm:d.vrFpm,onGround:d.onGround,squawk:d.squawk});
+    if(d.family)ac.family=d.family;
+    else if(d.cat!=null&&!typeCache.has(ac.id))ac.family=familyFromCategory(d.cat);
+    applyType(ac);
+    rebuild=ac.family!==oldFam;
+    if(ac.marker)ac.marker.setLatLng([ac.lat,ac.lon]);
+  }
+  ac.spdKt=(ac.spd||0)*MS_TO_KT;
+  refreshVisual(ac,rebuild);
+  if(ac.marker&&searchTerm){
+    const el=ac.marker.getElement();
+    if(el){const m=(ac.callsign||"").toLowerCase().includes(searchTerm)||ac.id.includes(searchTerm)||(ac.typeCode||"").toLowerCase().includes(searchTerm);el.classList.toggle("dim",!m);}
+  }
+  ac.seen=performance.now();
+  return ac;
+}
+function cullStale(maxAge){
+  const now=performance.now();
+  aircraft.forEach((ac,id)=>{
+    if(id===selectedId)return;
+    if(now-(ac.seen||0)>maxAge){if(ac.marker)planeLayer.removeLayer(ac.marker);aircraft.delete(id);}
+  });
+}
+
+// ============================================================
+//  LIVE — proxy
+// ============================================================
+async function detectProxy(){
+  try{const r=await fetch("/sky/status",{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();proxyAvailable=true;proxyAuthed=!!j.configured;return true;}
+  catch(e){proxyAvailable=false;return false;}
+}
+
+async function fetchLive(){
+  const b=map.getBounds();
+  const q=`lamin=${b.getSouth().toFixed(4)}&lomin=${b.getWest().toFixed(4)}&lamax=${b.getNorth().toFixed(4)}&lomax=${b.getEast().toFixed(4)}`;
+  const url=proxyAvailable?`/sky/states?${q}`:`https://opensky-network.org/api/states/all?${q}`;
+  const ctrl=new AbortController(), to=setTimeout(()=>ctrl.abort(),12000);
+  try{
+    const res=await fetch(url,{signal:ctrl.signal,cache:"no-store"});
+    clearTimeout(to);
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    proxyAuthed=res.headers.get("X-Skytrace-Authed")==="1"||proxyAuthed;
+    const json=await res.json(), states=json.states||[];
+    if(!states.length)throw new Error("empty");
+    states.forEach(s=>{
+      const lon=s[5],lat=s[6];if(lat==null||lon==null)return;
+      upsert({id:s[0],callsign:(s[1]||"").trim(),country:s[2],lon,lat,track:s[10]||0,spd:s[9]||0,
+              altFt:(s[13]!=null?s[13]:s[7]||0)*M_TO_FT,vrFpm:(s[11]||0)*MS_TO_FPM,
+              onGround:!!s[8],cat:s[17],squawk:s[14]||null});
+    });
+    cullStale(45000);updateCount();
+    setStatus("live",proxyAuthed?"LIVE · OpenSky (auth)":"LIVE · OpenSky");
+    return true;
+  }catch(err){clearTimeout(to);return false;}
+}
+
+// ============================================================
+//  Background enrichment — TYPE (viewport-nearest, ~3/sec)
+// ============================================================
+function nextEnrichTarget(){
+  if(!proxyAvailable||mode!=="live")return null;
+  if(selectedId&&!typeCache.has(selectedId)&&!enrichInflight.has(selectedId))return selectedId;
+  const b=map.getBounds(),c=map.getCenter();
+  let best=null,bestD=Infinity;
+  aircraft.forEach((ac,id)=>{
+    if(typeCache.has(id)||enrichInflight.has(id))return;
+    if(!b.contains([ac.lat,ac.lon]))return;
+    const dy=ac.lat-c.lat,dx=ac.lon-c.lng,d=dx*dx+dy*dy;
+    if(d<bestD){bestD=d;best=id;}
+  });
+  return best;
+}
+async function enrichTypeLoop(){
+  const icao=nextEnrichTarget();
+  if(icao){
+    enrichInflight.add(icao);
+    try{
+      const r=await fetch(`/sky/meta?icao=${encodeURIComponent(icao)}`,{cache:"no-store"});
+      if(r.ok){
+        const m=await r.json();
+        const code=(m.typecode||"").toUpperCase()||null;
+        const name=TYPE_NAMES[code]||(m.model?((m.manufacturername&&!m.model.includes(m.manufacturername)?m.manufacturername+" ":"")+m.model):null)||(code?code:null);
+        const fam=familyFromCode(code);
+        const entry={code,name,reg:m.registration||null,operator:m.operator||m.operatorcallsign||null,family:fam||undefined};
+        typeCache.set(icao,entry);persistTypes();
+        const ac=aircraft.get(icao);
+        if(ac){const changed=applyType(ac);refreshVisual(ac,changed||true);if(icao===selectedId)updateDetail(ac);}
+      }else{typeCache.set(icao,{code:null,name:null});}
+    }catch(e){}
+    enrichInflight.delete(icao);
+  }
+  setTimeout(enrichTypeLoop,320);
+}
+enrichTypeLoop();
+
+// ============================================================
+//  Background enrichment — ROUTE (~2/sec, selected-first)
+// ============================================================
+async function enrichRouteLoop(){
+  if(proxyAvailable&&mode==="live"&&selectedId){
+    const ac=aircraft.get(selectedId);
+    const cs=ac&&(ac.callsign||"").trim();
+    if(cs&&!ac.route&&!routeInflight.has(cs)&&!routeCache.has(cs)){
+      routeInflight.add(cs);
+      try{
+        const r=await fetch(`/sky/route?callsign=${encodeURIComponent(cs)}`,{cache:"no-store"});
+        if(r.ok){
+          const j=await r.json();
+          const route=j.route||[];
+          if(route.length>=2){
+            const entry={dep:route[0],arr:route[route.length-1],iata2:j.operatorIata||null};
+            routeCache.set(cs,entry);persistRoutes();
+            const ac2=aircraft.get(selectedId);
+            if(ac2&&(ac2.callsign||"")===cs)applyRoute(ac2,entry);
+          }else{routeCache.set(cs,null);}// negative cache
+        }else{routeCache.set(cs,null);}
+      }catch(e){}
+      routeInflight.delete(cs);
+    }
+  }
+  setTimeout(enrichRouteLoop,500);
+}
+enrichRouteLoop();
+
+// ============================================================
+//  SIMULATION FALLBACK
+// ============================================================
+const AIRLINES={
+  longhaul:[["BAW","BA","British Airways","United Kingdom"],["DLH","LH","Lufthansa","Germany"],["AFR","AF","Air France","France"],["KLM","KL","KLM","Netherlands"],["UAE","EK","Emirates","United Arab Emirates"],["QTR","QR","Qatar Airways","Qatar"],["SIA","SQ","Singapore Airlines","Singapore"],["ANA","NH","All Nippon Airways","Japan"],["JAL","JL","Japan Airlines","Japan"],["THY","TK","Turkish Airlines","Turkey"],["UAL","UA","United Airlines","United States"],["AAL","AA","American Airlines","United States"],["DAL","DL","Delta Air Lines","United States"]],
+  shorthaul:[["BAW","BA","British Airways","United Kingdom"],["DLH","LH","Lufthansa","Germany"],["AFR","AF","Air France","France"],["KLM","KL","KLM","Netherlands"],["RYR","FR","Ryanair","Ireland"],["EZY","U2","easyJet","United Kingdom"],["SWR","LX","Swiss","Switzerland"],["IBE","IB","Iberia","Spain"],["AZA","AZ","ITA Airways","Italy"],["SAS","SK","SAS","Sweden"],["FIN","AY","Finnair","Finland"],["VLG","VY","Vueling","Spain"],["WZZ","W6","Wizz Air","Hungary"],["EJU","EC","easyJet Europe","Austria"]],
+};
+const SIM_TYPES=[
+  {code:"A388",fam:"a380",w:3,alt:[37000,41000],spd:[245,265],pool:"longhaul"},
+  {code:"B744",fam:"quad",w:2,alt:[33000,39000],spd:[235,255],pool:"longhaul"},
+  {code:"B748",fam:"quad",w:1,alt:[35000,41000],spd:[240,260],pool:"longhaul"},
+  {code:"A346",fam:"quad",w:1,alt:[35000,40000],spd:[235,255],pool:"longhaul"},
+  {code:"B77W",fam:"wide",w:6,alt:[34000,40000],spd:[235,260],pool:"longhaul"},
+  {code:"B772",fam:"wide",w:3,alt:[34000,40000],spd:[235,255],pool:"longhaul"},
+  {code:"A359",fam:"wide",w:5,alt:[35000,41000],spd:[235,260],pool:"longhaul"},
+  {code:"A35K",fam:"wide",w:2,alt:[35000,41000],spd:[235,260],pool:"longhaul"},
+  {code:"B789",fam:"wide",w:5,alt:[35000,41000],spd:[235,260],pool:"longhaul"},
+  {code:"B78X",fam:"wide",w:2,alt:[35000,41000],spd:[235,260],pool:"longhaul"},
+  {code:"A333",fam:"wide",w:4,alt:[33000,39000],spd:[230,250],pool:"longhaul"},
+  {code:"A339",fam:"wide",w:2,alt:[35000,40000],spd:[235,255],pool:"longhaul"},
+  {code:"B763",fam:"wide",w:2,alt:[33000,38000],spd:[230,250],pool:"longhaul"},
+  {code:"A320",fam:"narrow",w:10,alt:[31000,38000],spd:[210,240],pool:"shorthaul"},
+  {code:"A20N",fam:"narrow",w:7,alt:[33000,39000],spd:[215,245],pool:"shorthaul"},
+  {code:"A321",fam:"narrow",w:6,alt:[31000,38000],spd:[215,245],pool:"shorthaul"},
+  {code:"A21N",fam:"narrow",w:5,alt:[33000,39000],spd:[215,245],pool:"shorthaul"},
+  {code:"A319",fam:"narrow",w:4,alt:[31000,37000],spd:[210,240],pool:"shorthaul"},
+  {code:"B738",fam:"narrow",w:10,alt:[31000,38000],spd:[215,245],pool:"shorthaul"},
+  {code:"B38M",fam:"narrow",w:6,alt:[33000,39000],spd:[215,245],pool:"shorthaul"},
+  {code:"B737",fam:"narrow",w:3,alt:[31000,37000],spd:[210,240],pool:"shorthaul"},
+  {code:"BCS3",fam:"narrow",w:3,alt:[33000,39000],spd:[210,240],pool:"shorthaul"},
+  {code:"E190",fam:"regional",w:4,alt:[28000,36000],spd:[190,220],pool:"shorthaul"},
+  {code:"E195",fam:"regional",w:3,alt:[28000,36000],spd:[190,220],pool:"shorthaul"},
+  {code:"CRJ9",fam:"regional",w:3,alt:[28000,35000],spd:[190,215],pool:"shorthaul"},
+  {code:"E75L",fam:"regional",w:3,alt:[28000,35000],spd:[190,215],pool:"shorthaul"},
+  {code:"AT76",fam:"turboprop",w:3,alt:[16000,24000],spd:[120,150],pool:"shorthaul"},
+  {code:"DH8D",fam:"turboprop",w:3,alt:[18000,25000],spd:[130,160],pool:"shorthaul"},
+  {code:"GLEX",fam:"bizjet",w:2,alt:[39000,45000],spd:[220,250],pool:"biz"},
+  {code:"G650",fam:"bizjet",w:2,alt:[41000,51000],spd:[230,260],pool:"biz"},
+  {code:"C68A",fam:"bizjet",w:2,alt:[39000,43000],spd:[200,230],pool:"biz"},
+  {code:"E55P",fam:"bizjet",w:2,alt:[37000,43000],spd:[180,210],pool:"biz"},
+  {code:"C172",fam:"light",w:3,alt:[3000,9000],spd:[50,65],pool:"ga"},
+  {code:"SR22",fam:"light",w:2,alt:[5000,12000],spd:[70,90],pool:"ga"},
+  {code:"PC12",fam:"light",w:1,alt:[18000,26000],spd:[120,145],pool:"ga"},
+  {code:"EC35",fam:"heli",w:2,alt:[800,3000],spd:[40,65],pool:"ga"},
+  {code:"R44", fam:"heli",w:1,alt:[500,2500],spd:[35,55],pool:"ga"},
+  {code:"H145",fam:"heli",w:1,alt:[800,3500],spd:[45,70],pool:"ga"},
+];
+const SIM_W=SIM_TYPES.reduce((s,t)=>s+t.w,0);
+function pickType(){let r=Math.random()*SIM_W;for(const t of SIM_TYPES){r-=t.w;if(r<=0)return t;}return SIM_TYPES[0];}
+function rint(a,b){return a+Math.floor(Math.random()*(b-a+1));}
+function regFor(country){
+  const p={"United States":"N","United Kingdom":"G-","Germany":"D-","France":"F-","Netherlands":"PH-","Spain":"EC-","Italy":"I-","Ireland":"EI-","Sweden":"SE-","Finland":"OH-","Switzerland":"HB-","Japan":"JA","Singapore":"9V-","Qatar":"A7-","United Arab Emirates":"A6-","Turkey":"TC-","Hungary":"HA-","Austria":"OE-"}[country]||"G-";
+  const L="ABCDEFGHJKLMNPRSTUVWXYZ";
+  const r3=()=>L[(Math.random()*L.length)|0]+L[(Math.random()*L.length)|0]+L[(Math.random()*L.length)|0];
+  if(p==="N")return "N"+rint(100,999)+L[(Math.random()*L.length)|0];
+  if(p==="JA")return "JA"+rint(100,899)+L[(Math.random()*L.length)|0];
+  return p+r3();
+}
+function randId(){return Math.random().toString(16).slice(2,8);}
+function spawnSim(lat,lon){
+  const t=pickType(); let airline,iata2,callsign,country;
+  if(t.pool==="ga"){
+    country=["United States","United Kingdom","Germany","France"][rint(0,3)];
+    callsign=regFor(country).replace("-",""); airline="Private / GA"; iata2=null;
+  }else{
+    const pool=t.pool==="biz"?AIRLINES.shorthaul:AIRLINES[t.pool];
+    const a=pool[(Math.random()*pool.length)|0];
+    callsign=a[0]+rint(100,9899); iata2=a[1]; airline=a[2]; country=a[3];
+  }
+  return {id:"sim"+randId(),callsign,operator:airline,country,lat,lon,
+          track:Math.random()*360,spd:rint(t.spd[0],t.spd[1])*0.514444,
+          altFt:rint(t.alt[0],t.alt[1]),vrFpm:(Math.random()-.5)*600,
+          onGround:false,family:t.fam,typeCode:t.code,typeName:TYPE_NAMES[t.code]||t.code,
+          reg:regFor(country),squawk:String(rint(1000,7000)),iata2};
+}
+
+// For demo routes: pick random plausible DEP/ARR from airport list
+const APT_KEYS=Object.keys(AIRPORTS);
+function simRoute(ac){
+  if(!ac.callsign||ac.route)return;
+  const dep=APT_KEYS[rint(0,APT_KEYS.length-1)], arr=APT_KEYS[rint(0,APT_KEYS.length-1)];
+  if(dep===arr)return;
+  const entry={dep,arr,iata2:ac.iata2||null,demo:true};
+  routeCache.set(ac.callsign,entry);
+  if(ac.id===selectedId)applyRoute(ac,entry);
+}
+
+function ensureSimDensity(){
+  const b=map.getBounds().pad(.25);
+  const area=(b.getNorth()-b.getSouth())*(b.getEast()-b.getWest());
+  const target=Math.min(150,Math.max(40,Math.round(area*2.5)+45));
+  let inView=0;aircraft.forEach(ac=>{if(b.contains([ac.lat,ac.lon]))inView++;});
+  for(let i=inView;i<target;i++){
+    const ac=upsert(spawnSim(b.getSouth()+Math.random()*(b.getNorth()-b.getSouth()),b.getWest()+Math.random()*(b.getEast()-b.getWest())));
+    if(Math.random()<.5)simRoute(ac);
+  }
+  const far=map.getBounds().pad(1.5);
+  aircraft.forEach((ac,id)=>{
+    if(id===selectedId)return;
+    if(!far.contains([ac.lat,ac.lon])){if(ac.marker)planeLayer.removeLayer(ac.marker);aircraft.delete(id);}
+  });
+  updateCount();
+}
+function simTick(){
+  aircraft.forEach(ac=>{
+    if(Math.random()<.04)ac.track=(ac.track+(Math.random()-.5)*12+360)%360;
+    if(Math.random()<.03)ac.vrFpm=(Math.random()-.5)*700;
+    refreshVisual(ac,false);
+  });
+  ensureSimDensity();
+}
+
+// ============================================================
+//  MODE CONTROL
+// ============================================================
+function clearAll(){
+  aircraft.forEach(ac=>{if(ac.marker)planeLayer.removeLayer(ac.marker);});
+  aircraft.clear();deselect();updateCount();
+}
+function setMode(next,userInitiated){
+  mode=next;
+  document.getElementById("mode-live").classList.toggle("active",next==="live");
+  document.getElementById("mode-demo").classList.toggle("active",next==="demo");
+  if(fetchTimer)clearInterval(fetchTimer);
+  if(userInitiated)clearAll();
+  if(next==="demo"){
+    setStatus("demo","DEMO · simulated");
+    ensureSimDensity();
+    fetchTimer=setInterval(simTick,2500);
+  }else{
+    setStatus("live","Connecting…");
+    runLive();
+    fetchTimer=setInterval(runLive,12000);
+  }
+}
+async function runLive(){
+  const ok=await fetchLive();
+  if(!ok&&aircraft.size===0){
+    setStatus("error","Live API unavailable — using Demo");
+    if(fetchTimer)clearInterval(fetchTimer);
+    setMode("demo",false);
+  }
+  hideSplash();
+}
+
+let moveTimer=null;
+map.on("moveend zoomend",()=>{
+  clearTimeout(moveTimer);
+  moveTimer=setTimeout(()=>{if(mode==="live")fetchLive().then(hideSplash);else ensureSimDensity();},450);
+});
+
+document.getElementById("mode-live").onclick=()=>setMode("live",true);
+document.getElementById("mode-demo").onclick=()=>setMode("demo",true);
+document.getElementById("detail-close").onclick=deselect;
+
+(function buildLegend(){
+  document.getElementById("legend-types").innerHTML=LEGEND_ORDER.map(f=>`<div class="t">${SIL[f]}<span>${FAMILY_LABEL[f]}</span></div>`).join("");
+  const tog=document.getElementById("legend-toggle"),body=document.getElementById("legend-body");
+  tog.onclick=()=>{const h=body.style.display==="none";body.style.display=h?"":"none";tog.textContent=h?"Aircraft & altitude ▾":"Aircraft & altitude ▸";};
+})();
+
+function hideSplash(){const s=document.getElementById("splash");if(!s.classList.contains("hide"))s.classList.add("hide");}
+
+(async function init(){
+  if(window.location.protocol==="file:"){
+    const dir=window.location.pathname.replace(/\/[^\/]+$/,"").replace(/^\/([A-Za-z]):\//,"$1:/");
+    document.getElementById("splash").innerHTML=`
+      <div class="inner" style="max-width:460px;padding:0 24px;text-align:center">
+        <svg class="logo" viewBox="0 0 24 24" fill="currentColor" style="animation:none;transform:rotate(45deg)"><path d="M21 16v-2l-8-5V3.5A1.5 1.5 0 0 0 11.5 2 1.5 1.5 0 0 0 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>
+        <h2 style="margin-top:16px">Open via the server</h2>
+        <p style="margin-top:10px;line-height:1.65;color:var(--muted);font-size:.88rem">
+          The live API is blocked when the file is opened directly (CORS).<br>
+          Run the included proxy server from your terminal:
+        </p>
+        <code style="display:block;margin:16px auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;font-size:.85rem;color:var(--accent2);text-align:left;white-space:pre">cd "${dir}"
+python3 server.py</code>
+        <p style="color:var(--muted);font-size:.82rem;margin-top:4px">Then visit <b style="color:var(--accent)">http://localhost:4178</b> in Chrome.</p>
+        <button onclick="document.getElementById('splash').classList.add('hide');setMode('demo',true)" style="margin-top:18px;background:var(--surface);border:1px solid var(--border);color:var(--muted);padding:9px 20px;border-radius:8px;cursor:pointer;font-size:.82rem;font-weight:700">Continue in Demo mode</button>
+      </div>`;
+    return;
+  }
+  // Try geolocation before the first live fetch so the viewport is right
+  await new Promise(resolve => {
+    if(!navigator.geolocation){resolve();return;}
+    navigator.geolocation.getCurrentPosition(
+      pos => { map.setView([pos.coords.latitude, pos.coords.longitude], 9); resolve(); },
+      ()  => resolve(), // denied or unavailable — keep world default
+      { timeout: 6000, maximumAge: 300000 }
+    );
+  });
+  await detectProxy();
+  setMode("live",false);
+  setTimeout(hideSplash,10000);
+})();
+</script>
+</body>
+</html>

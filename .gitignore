@@ -1,0 +1,12 @@
+# Real credentials — never commit this
+opensky_credentials.json
+
+# Claude Code session data (keep launch.json, skip memory)
+.claude/memory/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
